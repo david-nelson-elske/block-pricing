@@ -1,0 +1,14 @@
+{
+  "name": "block-pricing-marketplace",
+  "owner": {
+    "name": "David Nelson-Elske"
+  },
+  "description": "Block pricing for shared snow clearing in Calgary",
+  "plugins": [
+    {
+      "name": "block-pricing",
+      "source": "./",
+      "description": "Price shared snow clearing for any Calgary block from one address."
+    }
+  ]
+}

@@ -24,17 +24,25 @@ Each property signs its own Participation Form and becomes a separate party to o
 
 It is a template and not legal advice. The drafting notes at the end list the questions a lawyer should check for each block, including condominium authority, access without creating an interest in land, how condominiums recover the cost from owners, occupiers' liability and GST.
 
-## Running it
+## Installing it in Claude Code
 
-It is a skill for Claude Code. The three scripts also run on their own with [uv](https://docs.astral.sh/uv/):
+```
+/plugin marketplace add david-nelson-elske/block-pricing
+/plugin install block-pricing@block-pricing-marketplace
+```
+
+Then ask Claude to price the block around any Calgary address. It needs [uv](https://docs.astral.sh/uv/) and an internet connection, and Google Chrome or Chromium to print the PDFs.
+
+## Running the scripts without Claude
 
 ```sh
+cd skills/block-pricing
 uv run scripts/block.py "800 MACLEOD TR SE" --out myblock
 uv run scripts/price.py myblock
 uv run scripts/agreement.py myblock
 ```
 
-`SKILL.md` sets out the full procedure, including how to read walks and steps off the aerial crops.
+`skills/block-pricing/SKILL.md` sets out the full procedure, including how to read walks and steps off the aerial crops. `price.py` needs a `config.json` in the run folder with a calibration quote. `SKILL.md` gives the format.
 
 ## Data
 

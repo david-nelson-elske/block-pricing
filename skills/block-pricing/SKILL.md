@@ -1,11 +1,11 @@
 ---
 name: block-pricing
-description: Estimate and price shared snow clearing for one Calgary block from one address. The skill finds the parcels on the block, measures their street frontage, draws an aerial map, lists who is on the block, and prices each property on its own and with a neighbour discount. It writes a paper (PDF), a live calculator (xlsx) and a draft service agreement with a signing form for each property. Use it when someone asks to price a block, a street or a group of neighbours for snow or grounds work, asks "who is on this block", or wants a group-buy offer for a contractor.
+description: Price shared snow clearing for a Calgary block from one address: map, property list, neighbour-discount prices and a draft agreement. Use to price a block or street, or to ask who is on a block.
 ---
 
 # Block pricing
 
-Version 0.2.0, 2026-11-30. Calgary only. The data comes from City of Calgary open data and Esri World Imagery.
+Version 0.3.0, 2026-11-30. Calgary only. The data comes from City of Calgary open data and Esri World Imagery.
 
 ## Terms
 
@@ -36,7 +36,7 @@ Version 0.2.0, 2026-11-30. Calgary only. The data comes from City of Calgary ope
 2. Run the block script:
 
    ```sh
-   uv run ~/.claude/skills/block-pricing/scripts/block.py "800 MACLEOD TR SE" --out RUN
+   uv run ${CLAUDE_SKILL_DIR}/scripts/block.py "800 MACLEOD TR SE" --out RUN
    ```
 
 3. Read the result. It gives the number of properties, the frontage and the method.
@@ -53,7 +53,7 @@ Version 0.2.0, 2026-11-30. Calgary only. The data comes from City of Calgary ope
 14. Run the price script:
 
     ```sh
-    uv run ~/.claude/skills/block-pricing/scripts/price.py RUN
+    uv run ${CLAUDE_SKILL_DIR}/scripts/price.py RUN
     ```
 
 15. Render each page of `RUN/paper.pdf` as an image. Look at each page. Fix bad page breaks and overflow.
@@ -67,7 +67,7 @@ Version 0.2.0, 2026-11-30. Calgary only. The data comes from City of Calgary ope
 18. If the user wants the agreement, add an `agreement` section to `RUN/config.json`. Then run the agreement script:
 
     ```sh
-    uv run ~/.claude/skills/block-pricing/scripts/agreement.py RUN
+    uv run ${CLAUDE_SKILL_DIR}/scripts/agreement.py RUN
     ```
 
 19. Render the first page, one Participation Form and Schedule D of `RUN/agreement.pdf`. Look at each page.
