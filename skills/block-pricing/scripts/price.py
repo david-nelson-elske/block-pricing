@@ -62,6 +62,13 @@ def deep(a, b):
 
 
 def money(x, cents=False): return f"${x:,.2f}" if cents else f"${x:,.0f}"
+
+
+def dollars(x):
+    # Round half up to whole dollars, as a spreadsheet's ROUND does, so the paper,
+    # the calculator and the agreement print the same price and every total adds up.
+    from decimal import Decimal, ROUND_HALF_UP
+    return int(Decimal(str(round(x, 6))).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 def esc(s): return html.escape(str(s))
 
 
@@ -106,7 +113,7 @@ def main():
             sys.exit("Set calibration in config.json: list_price and reference, or availability and rate.")
         ref = None; A1 = cal["availability"]; r1 = cal["rate"]
     tiers = [dict(label=t["label"], min_n=t["min_n"], A=round(A1 * t["availability_factor"], -1), r=round(r1 * t["rate_factor"], 2)) for t in C["tiers"]]
-    price = lambda p, t: t["A"] + t["r"] * p["em"]
+    price = lambda p, t: dollars(t["A"] + t["r"] * p["em"])
     alone = sum(price(p, tiers[0]) for p in props)
     top = tiers[-1]; block = sum(price(p, top) for p in props)
     est = dict(read=B["read"], frontage_scale=k, frontage_m=round(sum(p["front"] for p in props), 1), em=round(sum(p["em"] for p in props), 1),
@@ -176,9 +183,9 @@ def xlsx(out, B, props, tiers, C, ref, cal):
         s = b.cell(i, 4, ("Y" if p["signed"] else "N") if p else None); s.fill = inp; dv.add(s)
         for j, v in zip(range(5, 9), [p["front"], p["walk"], p["treads"], p["land"]] if p else [None] * 4):
             c = b.cell(i, j, v); c.fill = inp
-        b.cell(i, 9, f'=IF(E{i}="","",Rates!$C$4*E{i}+Rates!$C$5*F{i}+Rates!$C$6*G{i}+Rates!$C$7*H{i})').number_format = "0.0"
-        b.cell(i, 10, f'=IF(E{i}="","",Rates!$C$12+Rates!$D$12*I{i})').number_format = mfmt
-        b.cell(i, 11, f'=IF(D{i}="Y",$P$5+$Q$5*I{i},"")').number_format = mfmt
+        b.cell(i, 9, f'=IF(E{i}="","",ROUND(Rates!$C$4*E{i}+Rates!$C$5*F{i}+Rates!$C$6*G{i}+Rates!$C$7*H{i},1))').number_format = "0.0"
+        b.cell(i, 10, f'=IF(E{i}="","",ROUND(Rates!$C$12+Rates!$D$12*I{i},0))').number_format = mfmt
+        b.cell(i, 11, f'=IF(D{i}="Y",ROUND($P$5+$Q$5*I{i},0),"")').number_format = mfmt
         b.cell(i, 12, f'=IF(D{i}="Y",1-K{i}/J{i},"")').number_format = "0%"
     row = end + 2
     b.cell(row, 1, "Summary").font = Bo
@@ -270,12 +277,12 @@ figure {{ margin:8pt 0 4pt; page-break-inside:avoid }} figure img {{ display:blo
 <h2>1. The block, measured</h2>
 <p>{P.get('measure_lead', "Frontage is the length of each property's parcel line along a public street, from the City of Calgary's parcel and street data. Lanes are left out.")}</p>
 {f'<figure><img src="data:image/jpeg;base64,{img}"><figcaption>The block. Yellow marks the street frontage. Numbers match the tables.</figcaption></figure>' if img else ''}
-<table class=brk><tr><th class=n>#</th><th>Property</th><th>Who</th>{''.join(f'<th class=n>{esc(short(s))} (m)</th>' for s in streets)}<th class=n>Frontage (m)</th></tr>{rows_meas}</table>
+<table class=brk><thead><tr><th class=n>#</th><th>Property</th><th>Who</th>{''.join(f'<th class=n>{esc(short(s))} (m)</th>' for s in streets)}<th class=n>Frontage (m)</th></tr></thead>{rows_meas}</table>
 <p>These are the City's parcel lines. That is about {tot_city:,.0f} m of street frontage, or {tot_city * FT:,.0f} ft. At 5 ft wide it comes to about {tot_city * FT * 5:,.0f} sq ft of public sidewalk.</p>
 {scale_note}
 {paras(P.get('measure_notes', []))}
 <h2>2. What each property signs</h2>
-<table>{rows_terms}</table>
+<table class=brk>{rows_terms}</table>
 <h2>3. How the price works</h2>
 <p>A contractor's cost on a block has two parts. One is getting a crew and its equipment to a site at all. The other is the work once it is there. A building on its own pays both in full. Neighbours on one loop share the first, so the price should fall as more of them sign.</p>
 <p>The rate card has two numbers for each tier, an availability charge per property and a rate per equivalent metre. Equivalent metres turn every surface into one measure.</p>
@@ -284,7 +291,7 @@ figure {{ margin:8pt 0 4pt; page-break-inside:avoid }} figure img {{ display:blo
 <table><tr><th>Tier</th><th class=n>Availability charge</th><th class=n>Rate per EM</th>{'<th class=n>' + esc(short(ref['address'])) + '</th><th class=n>Saving</th>' if show_ref else ''}<th class=n>Whole block at this tier</th></tr>{rows_tier}</table>
 <p>Every signed property pays the tier the group reaches. That is what makes the neighbour discount work, because the first building to sign has a reason to bring in the next one.</p>
 <p>Here is the whole block, each property on its own and at the top tier. Frontage here is the length used for prices. The mark column says how each row's walks, steps and landings were found. K is measured by tape, E is read off the aerial photos, and G is a guess by building type.{f" At {esc(short(ref['address']))} the frontage is only {ref_front:.0f}% of the equivalent metres, so these rows matter." if show_ref else ''}</p>
-<table><tr><th class=n>#</th><th>Property</th><th class=n>Frontage (m)</th><th class=n>Walks (m)</th><th class=n>Steps</th><th class=n>Landings (m&sup2;)</th><th class=n>EM</th><th class=c>Mark</th><th class=n>On its own</th><th class=n>{esc(T[-1]['label'])}</th></tr>{rows_blk}</table>
+<table class=brk><thead><tr><th class=n>#</th><th>Property</th><th class=n>Frontage (m)</th><th class=n>Walks (m)</th><th class=n>Steps</th><th class=n>Landings (m&sup2;)</th><th class=n>EM</th><th class=c>Mark</th><th class=n>On its own</th><th class=n>{esc(T[-1]['label'])}</th></tr></thead>{rows_blk}</table>
 <p class=note>Prices are for one winter, before GST.</p>
 <p>At the top tier the block would pay {money(est['block_top'])} a winter instead of {money(est['alone'])}, about {est['saving'] * 100:.0f}% less. Over {C['events']} events that is about {money(est['per_event_top'])} an event for the whole block.{' ' + P['per_event_note'] if P.get('per_event_note') else ''}</p>
 {paras(P.get('price_notes', []))}

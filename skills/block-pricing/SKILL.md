@@ -5,7 +5,7 @@ description: Price shared snow clearing for a Calgary block from one address: ma
 
 # Block pricing
 
-Version 0.4.0, 2026-11-30. Calgary only. The data comes from City of Calgary open data and Esri World Imagery.
+Version 0.5.0, 2026-11-30. Calgary only. The data comes from City of Calgary open data and Esri World Imagery.
 
 ## Terms
 
@@ -32,50 +32,54 @@ Version 0.4.0, 2026-11-30. Calgary only. The data comes from City of Calgary ope
 
 ## Procedure
 
-1. Ask the user who will read the paper: the contractor, or the property owners. Set `paper.audience` to `contractor` or `owners`.
-2. Make a new run folder.
-3. Run the block script:
+1. Make a new run folder.
+2. Run the block script:
 
    ```sh
    uv run ${CLAUDE_SKILL_DIR}/scripts/block.py "800 MACLEOD TR SE" --out RUN
    ```
 
-4. Read the result. It gives the number of properties, the frontage and the method.
-5. If the method is "parcel closing", tell the user that the streets do not enclose the block. Check the map with extra care.
-6. Open `RUN/map.png`. Make sure that the red lines are the parcels that the user means.
-7. Make sure that the yellow line follows the street sides of the block.
-8. Open `RUN/roster.md`. This file is the first draft of who is on the block.
+3. Read the result. It gives the number of properties, the frontage and the method.
+4. If the method is "parcel closing", tell the user that the streets do not enclose the block. Check the map with extra care.
+5. Open `RUN/map.png`. Make sure that the red lines are the parcels that the user means.
+6. Make sure that the yellow line follows the street sides of the block.
+7. Open `RUN/roster.md`. This file is the first draft of who is on the block.
+8. Ask the user two questions in one message:
+   - Who will read the paper: the contractor, or the property owners? Set `paper.audience` to `contractor` or `owners`.
+   - Are the street names right? Give the names from `roster.md`. The script names each street side after the nearest street centreline. Use the confirmed names in `agreement.block_name`.
 9. For each property, open `RUN/crops/N.png`. N is the number on the map.
 10. Read the walks, the steps and the landings from each crop. Use the 5 m bar or `RUN/crops/scale.json` for the scale.
 11. Measure each walk from the edge of the public sidewalk to the door. Include the part on City land.
-12. If you can see the main entrance and its steps, record what you see and mark the row E. Name any hidden part in `basis`.
-13. If trees or shadows hide the main entrance, do not estimate. Give the property only `basis` and `mark` G, with no walk, tread or landing values. The script then uses the defaults.
-14. If the doors of a commercial property open onto its parking lot, set the walk to 0. Count only the landing at each door. The lot is outside the shared scope.
-15. Write `RUN/measurements.json`. The format is below.
-16. Write `RUN/config.json`. The format is below.
-17. Run the price script:
+12. Find the main entrance. The main entrance is the door on the street in the property's address. If you can see the main entrance, and the walk and the steps from the public sidewalk to it, record what you see. Mark the row E.
+13. If trees or shadows hide the main entrance, look for another entrance whose whole route from the public sidewalk you can see. If you find one, record that route and mark the row E. Write in `basis` that the main entrance is hidden.
+14. If you cannot see the whole route to any entrance, do not estimate. Give the property only `basis` and `mark` G, with no walk, tread or landing values. The script then uses the defaults. Name what you saw in `basis`.
+15. On a commercial property, count a walk only where a paved path goes from the public sidewalk to a door without crossing the parking lot or the forecourt. Where people cross the lot to reach a door, the walk to that door is 0. Count the landing at each door. The lot is outside the shared scope.
+16. Write `RUN/measurements.json`. The format is below.
+17. Write `RUN/config.json`. The format is below.
+18. Run the price script:
 
     ```sh
     uv run ${CLAUDE_SKILL_DIR}/scripts/price.py RUN
     ```
 
-18. Render each page of `RUN/paper.pdf` as an image. Look at each page. If the map leaves a page mostly blank, set `paper.map_height` to a smaller value, such as `3.5in`, and run the price script again. Do not edit the HTML by hand.
-19. Compare each figure in the paper with `RUN/estimate.json`.
-20. Recalculate the calculator in LibreOffice. Compare its totals with `RUN/estimate.json`:
+19. Render each page of `RUN/paper.pdf` as an image. Look at each page. If the map leaves a page mostly blank, set `paper.map_height` to a smaller value, such as `3.5in`, and run the price script again. If a page is still mostly blank, tell the user which page. Do not edit the HTML by hand.
+20. Compare each figure in the paper with `RUN/estimate.json`. Each price is in whole dollars, and each total is the sum of the prices above it. The figures must match to the dollar. A difference of $1 is a bug. Stop and tell the user.
+21. Recalculate the calculator in LibreOffice:
 
     ```sh
     soffice --headless --convert-to csv:"Text - txt - csv (StarCalc)":44,34,76,1,,0,false,true,false,false,false,-1 --outdir RUN/check RUN/calculator.xlsx
     ```
 
-21. If the user wants the agreement, add an `agreement` section to `RUN/config.json`. Then run the agreement script:
+22. Compare the block total, the on-its-own total and the frontage on the Block sheet with `RUN/estimate.json`. They must match to the dollar and to 0.1 m. The calculator shows the amount per service event in cents, and the paper rounds it to the dollar.
+23. If the user wants the agreement, add an `agreement` section to `RUN/config.json`. Then run the agreement script:
 
     ```sh
     uv run ${CLAUDE_SKILL_DIR}/scripts/agreement.py RUN
     ```
 
-22. Render the first page, one Participation Form and Schedule D of `RUN/agreement.pdf`. Look at each page.
-23. Tell the user that the agreement is a template. A lawyer must review it before anyone signs.
-24. Give the number of properties, the frontage, the price at each tier for the reference property and for the whole block, and the rows marked E and G.
+24. Render the first page, one Participation Form and Schedule D of `RUN/agreement.pdf`. Look at each page.
+25. Tell the user that the agreement is a template. A lawyer must review it before anyone signs.
+26. Give the number of properties, the frontage, the price at each tier for the reference property and for the whole block, and the rows marked E and G.
 
 ## Warnings
 
@@ -85,7 +89,6 @@ WARNING: The data has no owner names. Do not look up owners. Do not add a person
 
 - Frontage follows the parcel line, not the sidewalk. On the first test block, a tape read 8% more than the parcel line.
 - Put a tape frontage for the reference property in `frontage_m`. The price script then multiplies every other City frontage by the same ratio, so all properties sit on one basis. Set `frontage_scale` to 1 in `config.json` to stop this.
-- The script names each street side after the nearest street centreline. Ask the user to confirm the street names before they go into the agreement.
 - The public sidewalk often sits 1 to 5 m off the parcel line. Count that gap in the walk, not in the frontage.
 - Keep the imagery credit on the map and in the paper.
 - The rates and the tiers are proposals. Tell the user that the contractor must replace them with real costs.

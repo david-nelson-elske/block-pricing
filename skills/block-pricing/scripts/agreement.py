@@ -32,6 +32,14 @@ DEFAULTS = dict(
 
 
 def money(x): return f"${x:,.0f}"
+
+
+def dollars(x):
+    # The same half-up rounding as price.py, so each price matches the paper and the calculator.
+    from decimal import Decimal, ROUND_HALF_UP
+    return int(Decimal(str(round(x, 6))).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
 def money2(x): return f"${x:,.2f}"
 
 
@@ -117,7 +125,7 @@ Mark K is a tape measurement. Mark E is read off an aerial photo. Mark G is an e
     trow = "\n".join(f"| {t['label']} | {t['min_n']} | {money(t['A'])} | {money2(t['r'])} |" for t in tiers)
     xrow = "\n".join(f"| {a} | {b} |" for a, b in A["extra_rates"])
     head = "| # | Property | " + " | ".join(t["label"] for t in tiers) + " |\n| ---: | --- | " + " | ".join("---:" for _ in tiers) + " |"
-    prow = "\n".join(f"| {p['n']} | {short(p['address'])} | " + " | ".join(money(t['A'] + t['r'] * p['em']) for t in tiers) + " |" for p in props)
+    prow = "\n".join(f"| {p['n']} | {short(p['address'])} | " + " | ".join(money(dollars(t['A'] + t['r'] * p['em'])) for t in tiers) + " |" for p in props)
     sched.append(f"""## Schedule D. Rate card
 
 **D1. Tiers.** Prices are for one season and do not include GST.
@@ -140,7 +148,7 @@ Mark K is a tape measurement. Mark E is read off an aerial photo. Mark G is an e
     # E. Participation forms
     forms = []
     for p in props:
-        tp = " · ".join(f"{t['label']}: {money(t['A'] + t['r'] * p['em'])}" for t in tiers)
+        tp = " · ".join(f"{t['label']}: {money(dollars(t['A'] + t['r'] * p['em']))}" for t in tiers)
         forms.append(f"""<div class="form" markdown="1">
 
 ### Participation Form: {short(p['address'])}
