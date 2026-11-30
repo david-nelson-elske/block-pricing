@@ -1,6 +1,6 @@
 {
   "name": "block-pricing",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Price shared snow clearing for any Calgary block from one address: map, property roster, neighbour-discount pricing, calculator and draft service agreement.",
   "author": {
     "name": "David Nelson-Elske"

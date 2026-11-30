@@ -27,14 +27,19 @@ FT = 3.28084
 
 WEIGHTS = dict(front=1.0, walk=1.5, tread=2.0, land=0.7)
 # Guesses for walks, steps and landings when nobody has measured. Mark them G.
-DEFAULTS = {
-    "Condominium": dict(walk_m=20, treads=12, landing_m2=4),
-    "Apartment": dict(walk_m=20, treads=12, landing_m2=4),
-    "Apartment, rented": dict(walk_m=20, treads=12, landing_m2=4),
-    "House": dict(walk_m=8, treads=4, landing_m2=2),
-    "Semi-detached or rowhouse": dict(walk_m=8, treads=4, landing_m2=2),
-    "_commercial": dict(walk_m=10, treads=2, landing_m2=3),
-}
+# Multi-unit buildings scale with their title count. SKILL.md prints the same table.
+MULTI = [(6, dict(walk_m=10, treads=6, landing_m2=3)), (30, dict(walk_m=20, treads=12, landing_m2=4)), (10**9, dict(walk_m=25, treads=16, landing_m2=6))]
+HOUSE = dict(walk_m=8, treads=4, landing_m2=2)
+COMMERCIAL = dict(walk_m=5, treads=2, landing_m2=3)
+
+
+def default_for(p):
+    use = p.get("use") or ""; code = p.get("use_code") or ""
+    if use in ("House", "Semi-detached or rowhouse"):
+        return HOUSE
+    if code.startswith("C") or (p.get("assessment_class") or "").startswith("Non"):
+        return COMMERCIAL
+    return next(d for n, d in MULTI if p.get("titles", 1) <= n)
 DEFAULT_CONFIG = {
     "calibration": {"list_price": None, "reference": None, "availability_share": 0.35,
                     "availability": None, "rate": None},
@@ -44,7 +49,7 @@ DEFAULT_CONFIG = {
         {"label": "4 to 5 neighbours", "min_n": 4, "availability_factor": 0.35, "rate_factor": 0.93},
         {"label": "6 or more", "min_n": 6, "availability_factor": 0.20, "rate_factor": 0.90},
     ],
-    "events": 40, "gst": 0.05,
+    "events": 40, "gst": 0.05, "frontage_scale": "auto",
     "paper": {},
 }
 
@@ -67,17 +72,28 @@ def main():
     C = deep(DEFAULT_CONFIG, json.load(open(os.path.join(d, "config.json")))) if os.path.exists(os.path.join(d, "config.json")) else DEFAULT_CONFIG
     names = C["paper"].get("names", {})
 
+    # One basis for frontage. If the reference property has a tape frontage, scale every
+    # City frontage by the same ratio, unless config sets frontage_scale to a number.
+    ref_n = str(C["calibration"].get("reference") or "")
+    k = C.get("frontage_scale", "auto")
+    if k == "auto":
+        rm = M.get(ref_n, {}); rb = next((p for p in B["properties"] if str(p["n"]) == ref_n), None)
+        k = round(rm["frontage_m"] / rb["frontage_m"], 3) if rb and rm.get("frontage_m") and rb["frontage_m"] else 1.0
+    k = float(k)
     props = []
     for p in B["properties"]:
         m = M.get(str(p["n"]), {})
-        dflt = DEFAULTS.get(p["use"]) or (DEFAULTS["_commercial"] if (p.get("assessment_class") or "").startswith("Non") or (p["use_code"] or "").startswith("C") else DEFAULTS["Condominium"])
+        dflt = default_for(p)
+        own = "frontage_m" in m
         q = dict(n=p["n"], address=p["address"], who=names.get(str(p["n"]), f"{p['use']}" + (f", condo plan {p['condo_plan']}" if p["condo_plan"] else "")),
-                 front=m.get("frontage_m", p["frontage_m"]), front_basis=m.get("frontage_basis", "City parcel line"),
+                 condo_plan=p.get("condo_plan", ""), city_front=p["frontage_m"],
+                 front=round(m["frontage_m"] if own else p["frontage_m"] * k, 1),
+                 front_basis=m.get("frontage_basis", "Tape") if own else ("City parcel line" + (f" × {k:.3f}" if k != 1 else "")),
                  by_street=p["frontage_by_street"],
                  walk=m.get("walk_m", dflt["walk_m"]), treads=m.get("treads", dflt["treads"]), land=m.get("landing_m2", dflt["landing_m2"]),
                  basis=m.get("basis", "Walks, steps and landings guessed by building type"), mark=m.get("mark", "G"),
                  signed=m.get("signed", True))
-        q["em"] = WEIGHTS["front"] * q["front"] + WEIGHTS["walk"] * q["walk"] + WEIGHTS["tread"] * q["treads"] + WEIGHTS["land"] * q["land"]
+        q["em"] = round(WEIGHTS["front"] * q["front"] + WEIGHTS["walk"] * q["walk"] + WEIGHTS["tread"] * q["treads"] + WEIGHTS["land"] * q["land"], 1)
         props.append(q)
 
     cal = C["calibration"]
@@ -93,10 +109,10 @@ def main():
     price = lambda p, t: t["A"] + t["r"] * p["em"]
     alone = sum(price(p, tiers[0]) for p in props)
     top = tiers[-1]; block = sum(price(p, top) for p in props)
-    est = dict(read=B["read"], frontage_m=round(sum(p["front"] for p in props), 1), em=round(sum(p["em"] for p in props), 1),
+    est = dict(read=B["read"], frontage_scale=k, frontage_m=round(sum(p["front"] for p in props), 1), em=round(sum(p["em"] for p in props), 1),
                guessed_em=round(sum(p["em"] - p["front"] for p in props if p["mark"] == "G"), 1),
                tiers=tiers, alone=round(alone), block_top=round(block), saving=round(1 - block / alone, 3),
-               per_event_top=round(block / C["events"]), properties=[dict(p, alone=round(price(p, tiers[0]), 2), top=round(price(p, top), 2)) for p in props],
+               per_event_top=round(block / C["events"]), block_by_tier=[round(sum(price(p, t) for p in props)) for t in tiers], properties=[dict(p, alone=round(price(p, tiers[0]), 2), top=round(price(p, top), 2)) for p in props],
                reference=ref and dict(n=ref["n"], em=round(ref["em"], 1), list_price=cal["list_price"], tiers=[round(price(ref, t), 2) for t in tiers]))
     json.dump(est, open(os.path.join(d, "estimate.json"), "w"), indent=1)
     xlsx(os.path.join(d, "calculator.xlsx"), B, props, tiers, C, ref, cal)
@@ -119,7 +135,7 @@ def xlsx(out, B, props, tiers, C, ref, cal):
              "EM = frontage weight x public sidewalk m + walkway weight x walkway m + tread weight x steps + landing weight x landing m2",
              "Measure walks from the edge of the public sidewalk to the door, including any part on City land.", "",
              "Season price for one property = availability charge for the tier + EM x rate per EM for the tier. GST is extra.", ""]
-    if ref:
+    if ref and C["paper"].get("audience", "contractor") == "contractor":
         lines += [f"The rates are calibrated to one quote: {money(cal['list_price'])} for one winter at {ref['address']} on its own.",
                   f"The calibration assumes {cal['availability_share']:.0%} of a single-property price is the cost of coming to the site at all. Replace it with the contractor's own figure."]
     lines += ["", "To use it for another block, copy the Block sheet, clear the rows and enter the new properties."]
@@ -188,6 +204,8 @@ def xlsx(out, B, props, tiers, C, ref, cal):
 
 def paper(d, B, props, tiers, C, est, ref, cal):
     P = C["paper"]; T = tiers
+    owners = P.get("audience", "contractor") != "contractor"
+    k = est["frontage_scale"]
     with open(os.path.join(HERE, "..", "templates", "terms.json")) as f: terms = json.load(f)
     terms = P.get("terms", terms)
     ov = P.get("terms_overrides", {})
@@ -206,9 +224,17 @@ def paper(d, B, props, tiers, C, est, ref, cal):
     tot_city = sum(sum(p["by_street"].values()) for p in props)
     rows_meas += "<tr class=t><td></td><td>Block</td><td></td>" + "".join(f"<td class=n>{B['frontage_by_street'][s]:.1f}</td>" for s in streets) + f"<td class=n>{tot_city:.1f}</td></tr>"
     rows_terms = "".join(f"<tr><td class=k>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in terms)
+    show_ref = ref and not owners
     rows_tier = "".join(f"<tr><td>{esc(t['label'])}</td><td class=n>{money(t['A'])}</td><td class=n>{money(t['r'], True)}</td>"
-                        + (f"<td class=n>{money(est['reference']['tiers'][i])}</td><td class=n>{(1 - est['reference']['tiers'][i] / est['reference']['tiers'][0]) * 100:.0f}%</td>" if ref else "")
-                        + "</tr>" for i, t in enumerate(T))
+                        + (f"<td class=n>{money(est['reference']['tiers'][i])}</td><td class=n>{(1 - est['reference']['tiers'][i] / est['reference']['tiers'][0]) * 100:.0f}%</td>" if show_ref else "")
+                        + f"<td class=n>{money(est['block_by_tier'][i])}</td></tr>" for i, t in enumerate(T))
+    own_tape = [p for p in props if not p["front_basis"].startswith("City")]
+    scale_note = ""
+    if own_tape or k != 1:
+        bits = [f"#{p['n']} was measured by tape at {p['front']:.1f} m, where its parcel line reads {p['city_front']:.1f} m." for p in own_tape]
+        if k != 1:
+            bits.append(f"To keep every property on the same basis, the prices use each other property's parcel-line frontage × {k:.3f}, the tape's ratio at #{ref['n'] if ref else ''}.")
+        scale_note = "<p class=note>" + " ".join(bits) + "</p>"
     rows_blk = "".join(f"<tr><td class=n>{p['n']}</td><td class=a>{esc(short(p['address']))}</td><td class=n>{p['front']:.1f}</td><td class=n>{p['walk']:g}</td><td class=n>{p['treads']}</td><td class=n>{p['land']:g}</td><td class=n>{p['em']:.0f}</td><td class=c>{p['mark']}</td><td class=n>{money(p['alone'])}</td><td class=n>{money(p['top'])}</td></tr>" for p in est["properties"])
     rows_blk += f"<tr class=t><td></td><td>Block</td><td class=n>{est['frontage_m']:.1f}</td><td></td><td></td><td></td><td class=n>{est['em']:.0f}</td><td></td><td class=n>{money(est['alone'])}</td><td class=n>{money(est['block_top'])}</td></tr>"
     paras = lambda xs: "".join(f"<p>{x}</p>" for x in xs)
@@ -226,7 +252,7 @@ body {{ font-family: 'Inter','Helvetica Neue',Arial,sans-serif; font-size: 10.2p
 h1 {{ font-size: 22pt; margin:0 0 3pt; color:#20412f; letter-spacing:-0.2pt }}
 .sub {{ color:#566; margin:0 0 14pt; font-size:9.8pt }}
 h2 {{ font-size: 13pt; color:#20412f; border-bottom:1.5px solid #a9c3b0; padding-bottom:2pt; margin:16pt 0 6pt; page-break-after:avoid }}
-table {{ border-collapse: collapse; width:100%; margin:6pt 0 8pt; font-size:9.2pt; page-break-inside:avoid }}
+table {{ border-collapse: collapse; width:100%; margin:6pt 0 8pt; font-size:9.2pt; page-break-inside:avoid }} table.brk {{ page-break-inside:auto }} tr {{ page-break-inside:avoid }}
 th {{ text-align:left; background:#e5eee7; padding:4pt 5pt; font-weight:600; vertical-align:bottom }}
 td {{ padding:3.3pt 5pt; border-bottom:1px solid #dfe6e1; vertical-align:top }}
 td.n, th.n {{ text-align:right; white-space:nowrap }} td.a {{ white-space:nowrap }} td.c, th.c {{ text-align:center }}
@@ -235,7 +261,7 @@ td.k {{ font-weight:600; width:23%; }}
 .note {{ font-size:8.6pt; color:#566 }}
 .box {{ background:#f3f7f4; border-left:3px solid #6f9c7d; padding:6pt 9pt; margin:8pt 0; page-break-inside:avoid }}
 ol li {{ margin-bottom:3pt }}
-figure {{ margin:8pt 0 4pt; page-break-inside:avoid }} figure img {{ display:block; max-width:100%; max-height:4.1in; margin:0 auto; border-radius:3px }} figcaption {{ text-align:center }} figcaption {{ font-size:8.6pt; color:#566; margin-top:3pt }}
+figure {{ margin:8pt 0 4pt; page-break-inside:avoid }} figure img {{ display:block; max-width:100%; max-height:{P.get('map_height', '4.1in')}; margin:0 auto; border-radius:3px }} figcaption {{ text-align:center }} figcaption {{ font-size:8.6pt; color:#566; margin-top:3pt }}
 .formula {{ font-family: 'JetBrains Mono','DejaVu Sans Mono',monospace; font-size:9.3pt; background:#f3f7f4; padding:5pt 8pt; margin:6pt 0 }}
 </style></head><body>
 <h1>{esc(P.get('title', 'Pricing the block'))}</h1>
@@ -244,8 +270,9 @@ figure {{ margin:8pt 0 4pt; page-break-inside:avoid }} figure img {{ display:blo
 <h2>1. The block, measured</h2>
 <p>{P.get('measure_lead', "Frontage is the length of each property's parcel line along a public street, from the City of Calgary's parcel and street data. Lanes are left out.")}</p>
 {f'<figure><img src="data:image/jpeg;base64,{img}"><figcaption>The block. Yellow marks the street frontage. Numbers match the tables.</figcaption></figure>' if img else ''}
-<table><tr><th class=n>#</th><th>Property</th><th>Who</th>{''.join(f'<th class=n>{esc(short(s))} (m)</th>' for s in streets)}<th class=n>Frontage (m)</th></tr>{rows_meas}</table>
-<p>That is about {tot_city:,.0f} m of street frontage, or {tot_city * FT:,.0f} ft. At 5 ft wide it comes to about {tot_city * FT * 5:,.0f} sq ft of public sidewalk.</p>
+<table class=brk><tr><th class=n>#</th><th>Property</th><th>Who</th>{''.join(f'<th class=n>{esc(short(s))} (m)</th>' for s in streets)}<th class=n>Frontage (m)</th></tr>{rows_meas}</table>
+<p>These are the City's parcel lines. That is about {tot_city:,.0f} m of street frontage, or {tot_city * FT:,.0f} ft. At 5 ft wide it comes to about {tot_city * FT * 5:,.0f} sq ft of public sidewalk.</p>
+{scale_note}
 {paras(P.get('measure_notes', []))}
 <h2>2. What each property signs</h2>
 <table>{rows_terms}</table>
@@ -253,10 +280,10 @@ figure {{ margin:8pt 0 4pt; page-break-inside:avoid }} figure img {{ display:blo
 <p>A contractor's cost on a block has two parts. One is getting a crew and its equipment to a site at all. The other is the work once it is there. A building on its own pays both in full. Neighbours on one loop share the first, so the price should fall as more of them sign.</p>
 <p>The rate card has two numbers for each tier, an availability charge per property and a rate per equivalent metre. Equivalent metres turn every surface into one measure.</p>
 <div class=formula>EM = sidewalk m &times; {WEIGHTS['front']} + walkway m &times; {WEIGHTS['walk']} + steps &times; {WEIGHTS['tread']} + landing m&sup2; &times; {WEIGHTS['land']}<br>Season price = availability charge + EM &times; rate per EM</div>
-{calib}
-<table><tr><th>Tier</th><th class=n>Availability charge</th><th class=n>Rate per EM</th>{'<th class=n>' + esc(short(ref['address'])) + '</th><th class=n>Saving</th>' if ref else ''}</tr>{rows_tier}</table>
+{'' if owners else calib}
+<table><tr><th>Tier</th><th class=n>Availability charge</th><th class=n>Rate per EM</th>{'<th class=n>' + esc(short(ref['address'])) + '</th><th class=n>Saving</th>' if show_ref else ''}<th class=n>Whole block at this tier</th></tr>{rows_tier}</table>
 <p>Every signed property pays the tier the group reaches. That is what makes the neighbour discount work, because the first building to sign has a reason to bring in the next one.</p>
-<p>Here is the whole block, each property on its own and at the top tier. The mark column says how each row's walks, steps and landings were found. K is measured by tape, E is read off the aerial photos, and G is a guess by building type.{f" At {esc(short(ref['address']))} the frontage is only {ref_front:.0f}% of the equivalent metres, so these rows matter." if ref else ''}</p>
+<p>Here is the whole block, each property on its own and at the top tier. Frontage here is the length used for prices. The mark column says how each row's walks, steps and landings were found. K is measured by tape, E is read off the aerial photos, and G is a guess by building type.{f" At {esc(short(ref['address']))} the frontage is only {ref_front:.0f}% of the equivalent metres, so these rows matter." if show_ref else ''}</p>
 <table><tr><th class=n>#</th><th>Property</th><th class=n>Frontage (m)</th><th class=n>Walks (m)</th><th class=n>Steps</th><th class=n>Landings (m&sup2;)</th><th class=n>EM</th><th class=c>Mark</th><th class=n>On its own</th><th class=n>{esc(T[-1]['label'])}</th></tr>{rows_blk}</table>
 <p class=note>Prices are for one winter, before GST.</p>
 <p>At the top tier the block would pay {money(est['block_top'])} a winter instead of {money(est['alone'])}, about {est['saving'] * 100:.0f}% less. Over {C['events']} events that is about {money(est['per_event_top'])} an event for the whole block.{' ' + P['per_event_note'] if P.get('per_event_note') else ''}</p>

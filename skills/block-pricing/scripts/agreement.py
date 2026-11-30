@@ -55,6 +55,7 @@ def main():
     A["block_name_cap"] = A["block_name"][0].upper() + A["block_name"][1:]
     A["version"] = VERSION
     props = E["properties"]; tiers = E["tiers"]
+    plans = {q["n"]: q.get("condo_plan", "") for q in B["properties"]}
 
     sched = []
     # A. The block
@@ -153,7 +154,7 @@ The Participant named below joins the Block Snow Service Agreement for {A['block
 | | |
 | --- | --- |
 | Participant (legal name of the owner or corporation) | |
-| Condominium plan or title number | |
+| Condominium plan or title number | {('Condominium plan ' + plans.get(p['n'], '')) if plans.get(p['n']) else ''} |
 | Contact for notices: name, email, phone | |
 | Contact for invoices, if different | |
 | Who signs, and their authority (see Schedule H) | |
